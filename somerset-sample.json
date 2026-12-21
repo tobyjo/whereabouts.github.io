@@ -1,0 +1,13 @@
+{
+  "title": "East Somerset drive",
+  "target": { "name": "Wells", "lat": 51.209, "lng": -2.647 },
+  "exitBuffer": 50,
+  "areas": [
+    { "name": "Somerset", "level": 1, "polygon": [[51.33,-2.95],[51.30,-2.30],[51.00,-2.30],[50.85,-3.05],[51.20,-3.10]] },
+    { "name": "Near Bruton", "level": 2, "lat": 51.112, "lng": -2.452, "radius": 2000 },
+    { "name": "Near Castle Cary", "level": 2, "lat": 51.090, "lng": -2.515, "radius": 2000 },
+    { "name": "Near Shepton Mallet", "level": 2, "lat": 51.190, "lng": -2.546, "radius": 2500 },
+    { "id": "clue1", "name": "Evercreech", "level": 3, "lat": 51.147, "lng": -2.503, "radius": 900, "text": "Treasure clue: now head for Wells." },
+    { "name": "Wells", "level": 3, "requires": "clue1", "lat": 51.209, "lng": -2.647, "radius": 1500, "text": "You found it." }
+  ]
+}

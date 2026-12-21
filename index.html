@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Whereabouts</title>
+<link rel="manifest" href="manifest.json">
+<style>
+:root{--bg:#eef2ee;--ink:#10251d;--sign:#0b5d3b;--on:#fff;--road:#ffd23f;--line:#b9c7bd;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1a15;--ink:#e6efe9;--sign:#0f4a31;--line:#345044;color-scheme:dark}}
+body{margin:0 auto;max-width:36rem;padding:calc(1rem + env(safe-area-inset-top)) 1rem calc(1rem + env(safe-area-inset-bottom));background:var(--bg);color:var(--ink);font:1.05rem/1.4 "Gill Sans","Trebuchet MS",system-ui,sans-serif}
+h1{font-size:1.2rem;margin:0 0 .75rem}
+.sign{background:var(--sign);color:var(--on);border:3px solid var(--on);outline:3px solid var(--sign);border-radius:10px;padding:.7rem 1rem;margin:0 0 .8rem}
+.sign b{display:block;font-size:1.5rem;line-height:1.15}
+.sign:last-child b{font-size:2.3rem}
+.sign p{margin:.3rem 0 0;white-space:pre-line}
+progress{width:100%;height:1.2rem;accent-color:var(--road)}
+button,.file{font:inherit;background:transparent;color:inherit;border:2px solid var(--line);border-radius:8px;padding:.6rem .9rem;margin:0 .4rem .5rem 0;display:inline-block;cursor:pointer}
+input[type=number]{font:inherit;width:8rem;padding:.4rem}
+small{display:block;margin:.6rem 0}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<h1 id="title">Whereabouts</h1>
+<div id="places" aria-live="polite"></div>
+<div id="trip" hidden><div id="togo"></div><progress id="bar" max="1" value="0"></progress></div>
+<p>
+<label class="file">Load places file<input id="file" type="file" accept=".json,application/json" hidden></label>
+<button id="go">Start tracking</button>
+<button id="reset">Restart journey</button>
+</p>
+<small id="status">Load a places file, then start tracking.</small>
+<details>
+<summary>Test without moving</summary>
+<p><input id="lat" type="number" step="any" placeholder="Latitude" aria-label="Latitude">
+<input id="lng" type="number" step="any" placeholder="Longitude" aria-label="Longitude">
+<button id="sim">Pretend I’m here</button></p>
+</details>
+<script>
+const $=id=>document.getElementById(id), KEY='whereabouts';
+let S={data:null,inside:[],visited:[],start:null}, watch=null, lock=null;
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const rad=d=>d*Math.PI/180;
+function dist(a,b,c,d){const h=Math.sin(rad(c-a)/2)**2+Math.cos(rad(a))*Math.cos(rad(c))*Math.sin(rad(d-b)/2)**2;return 12742000*Math.asin(Math.sqrt(h))}
+
+// Is the point in the area, allowing `buffer` metres outside the boundary?
+function within(z,lat,lng,buffer){
+  if(!z.polygon) return dist(lat,lng,z.lat,z.lng)<=z.radius+buffer;
+  const p=z.polygon.map(([a,b])=>[(b-lng)*111320*Math.cos(rad(lat)),(a-lat)*110540]);
+  let inside=false,near=Infinity;
+  for(let i=0,j=p.length-1;i<p.length;j=i++){
+    const [x1,y1]=p[i],[x2,y2]=p[j],dx=x2-x1,dy=y2-y1;
+    if((y1>0)!==(y2>0)&&0<x1-y1*dx/dy) inside=!inside;
+    const t=Math.max(0,Math.min(1,-(x1*dx+y1*dy)/(dx*dx+dy*dy||1)));
+    near=Math.min(near,Math.hypot(x1+t*dx,y1+t*dy));
+  }
+  return inside||(buffer>0&&near<=buffer);
+}
+
+function update(lat,lng){
+  const d=S.data; if(!d) return;
+  const before=S.inside;
+  S.inside=[];
+  d.areas.forEach((z,i)=>{
+    if(z.requires&&!S.visited.includes(z.requires)) return;
+    const was=before.includes(i);
+    if(within(z,lat,lng,was?(d.exitBuffer??50):0)){
+      S.inside.push(i);
+      if(z.id&&!S.visited.includes(z.id)) S.visited.push(z.id);
+      if(!was&&navigator.vibrate) navigator.vibrate(200);
+    }
+  });
+  if(d.target){
+    const m=dist(lat,lng,d.target.lat,d.target.lng);
+    if(S.start===null) S.start=m;
+    $('bar').value=Math.max(0,Math.min(1,1-m/(S.start||1)));
+    $('togo').textContent=(m/1609.344).toFixed(1)+' miles to '+d.target.name+' as the crow flies';
+  }
+  save(); draw();
+}
+
+function draw(){
+  const d=S.data; if(!d) return;
+  $('title').textContent=d.title||'Whereabouts';
+  $('trip').hidden=!d.target||S.start===null;
+  const zs=S.inside.map(i=>d.areas[i]).sort((a,b)=>(a.level||0)-(b.level||0));
+  $('places').replaceChildren(...(zs.length?zs:[{name:'No listed place here'}]).map(z=>{
+    const el=document.createElement('div'),n=document.createElement('b'),t=document.createElement('p');
+    el.className='sign';n.textContent=z.name;t.textContent=z.text||'';
+    el.append(n,t);return el;
+  }));
+}
+
+function load(d){
+  const num=Number.isFinite;
+  if(!Array.isArray(d.areas)) throw Error('it needs an "areas" list');
+  d.areas.forEach((z,i)=>{
+    const ok=z.name&&(z.polygon?z.polygon.length>2&&z.polygon.every(p=>num(p[0])&&num(p[1])):num(z.lat)&&num(z.lng)&&num(z.radius));
+    if(!ok) throw Error('area '+(i+1)+' needs a name, plus lat, lng and radius, or a polygon');
+  });
+  if(d.target&&!(num(d.target.lat)&&num(d.target.lng))) throw Error('the target needs lat and lng');
+  S={data:d,inside:[],visited:[],start:null};save();draw();
+}
+
+$('file').onchange=async e=>{
+  const f=e.target.files[0]; if(!f) return;
+  try{load(JSON.parse(await f.text()));$('status').textContent='Places loaded.'}
+  catch(err){$('status').textContent='Couldn’t load that file: '+err.message}
+  e.target.value='';
+};
+async function wake(){try{if(watch!==null&&document.visibilityState==='visible') lock=await navigator.wakeLock.request('screen')}catch(e){}}
+document.addEventListener('visibilitychange',wake);
+function stop(){navigator.geolocation.clearWatch(watch);watch=null;lock?.release();$('go').textContent='Start tracking'}
+$('go').onclick=()=>{
+  if(watch!==null){stop();return}
+  if(!S.data){$('status').textContent='Load a places file first.';return}
+  $('status').textContent='Waiting for a GPS fix…';
+  watch=navigator.geolocation.watchPosition(({coords:c})=>{
+    $('status').textContent='Accurate to about '+Math.round(c.accuracy)+' m';
+    if(c.accuracy<=500) update(c.latitude,c.longitude);
+  },e=>{
+    $('status').textContent=e.code===1?'Location is blocked. Allow it for this site in your browser settings.':'No GPS fix yet.';
+    if(e.code===1) stop();
+  },{enableHighAccuracy:true,maximumAge:0,timeout:20000});
+  $('go').textContent='Stop tracking';wake();
+};
+$('sim').onclick=()=>{const a=$('lat').valueAsNumber,b=$('lng').valueAsNumber;if(Number.isFinite(a)&&Number.isFinite(b)){if(watch!==null)stop();update(a,b)}};
+$('reset').onclick=()=>{S={data:S.data,inside:[],visited:[],start:null};save();$('places').replaceChildren();$('trip').hidden=true};
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s?.data){S=s;draw()}}catch(e){}
+if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
