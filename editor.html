@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Whereabouts editor</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--bg:#eef2ee;--ink:#10251d;--box:#fff;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1a15;--ink:#e6efe9;--box:#17291f;color-scheme:dark}}
+html,body{height:100%;margin:0}
+body{display:flex;background:var(--bg);color:var(--ink);font:1rem "Gill Sans","Trebuchet MS",system-ui,sans-serif}
+#map{flex:1}
+aside{width:20rem;overflow:auto;padding:.8rem;box-sizing:border-box}
+@media(max-width:700px){body{flex-direction:column}#map{flex:none;height:55%}aside{width:100%;flex:1}}
+button,.file,input,textarea{font:inherit;background:var(--box);color:inherit;border:1px solid #789;border-radius:6px;padding:.4rem .6rem}
+button,.file{cursor:pointer;display:inline-block;margin:0 .2rem .4rem 0}
+.on{background:#0b5d3b;color:#fff}
+label.f{display:block;margin:.4rem 0}
+label.f input,label.f textarea,#title{width:100%;box-sizing:border-box}
+#list button{display:block;width:100%;text-align:left}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<aside>
+<label class="f">Title<input id="title"></label>
+<button data-mode="circle">Add circle</button><button data-mode="polygon">Add shape</button><button data-mode="target">Set target</button>
+<button id="finish" hidden>Finish shape</button>
+<p id="hint" aria-live="polite"></p>
+<div id="form" hidden>
+<label class="f">Name<input data-k="name"></label>
+<label class="f">Text to show<textarea data-k="text" rows="3"></textarea></label>
+<label class="f">Level (1 is broadest)<input data-k="level" type="number"></label>
+<label class="f" id="rad">Radius in metres<input data-k="radius" type="number" min="20"></label>
+<label class="f">ID (for treasure hunts)<input data-k="id"></label>
+<label class="f">Requires ID<input data-k="requires"></label>
+<button id="del">Delete area</button>
+</div>
+<div id="list"></div>
+<p><button id="export">Export JSON</button><label class="file">Open JSON<input id="open" type="file" accept=".json,application/json" hidden></label><button id="notarget">Remove target</button><button id="clear">New file</button></p>
+</aside>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const $=id=>document.getElementById(id), KEY='whereabouts-editor';
+const blank=()=>({title:'',areas:[]});
+let data=blank(), sel=null, mode=null, draft=[];
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s?.areas)data=s}catch(e){}
+const map=L.map('map').setView([51.147,-2.503],11);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);
+const layer=L.layerGroup().addTo(map);
+const r6=n=>Math.round(n*1e6)/1e6;
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){}};
+const span=t=>Object.assign(document.createElement('span'),{textContent:t});
+function handle(pos,move){
+  L.marker(pos,{draggable:true,icon:L.divIcon({className:'',html:'<div style="width:16px;height:16px;border-radius:50%;background:#ffd23f;border:2px solid #000"></div>',iconSize:[20,20]})})
+   .on('dragend',e=>{const p=e.target.getLatLng().wrap();move(r6(p.lat),r6(p.lng));save();draw()}).addTo(layer);
+}
+function draw(){
+  layer.clearLayers();
+  data.areas.forEach((a,i)=>{
+    const style={color:i===sel?'#d0021b':'#0b5d3b',bubblingMouseEvents:!!mode};
+    const s=a.polygon?L.polygon(a.polygon,style):L.circle([a.lat,a.lng],{...style,radius:a.radius});
+    s.on('click',()=>{if(!mode){sel=i;show()}}).bindTooltip(span(a.name)).addTo(layer);
+    if(i===sel){
+      if(a.polygon) a.polygon.forEach((p,j)=>handle(p,(x,y)=>a.polygon[j]=[x,y]));
+      else handle([a.lat,a.lng],(x,y)=>{a.lat=x;a.lng=y});
+    }
+  });
+  if(draft.length) L.polyline(draft,{color:'#d0021b'}).addTo(layer);
+  draft.forEach(p=>L.circleMarker(p,{radius:4}).addTo(layer));
+  const t=data.target;
+  if(t) L.circleMarker([t.lat,t.lng],{radius:9,color:'#000',fillColor:'#ffd23f',fillOpacity:1}).bindTooltip(span('Target: '+t.name)).addTo(layer);
+  $('list').replaceChildren(...data.areas.map((a,i)=>{
+    const b=document.createElement('button');b.textContent=a.name;if(i===sel)b.className='on';
+    b.onclick=()=>{setMode(null);sel=i;show();const c=a.polygon?L.latLngBounds(a.polygon):L.latLng(a.lat,a.lng).toBounds(a.radius*2);map.fitBounds(c)};
+    return b;
+  }));
+}
+function show(){
+  const a=data.areas[sel];
+  $('form').hidden=!a;
+  if(a){$('rad').hidden=!!a.polygon;document.querySelectorAll('[data-k]').forEach(el=>el.value=a[el.dataset.k]??'')}
+  draw();
+}
+function setMode(m){
+  mode=m;draft=[];
+  if(m){sel=null}
+  document.querySelectorAll('[data-mode]').forEach(b=>b.classList.toggle('on',b.dataset.mode===m));
+  $('finish').hidden=m!=='polygon';
+  $('hint').textContent={circle:'Click the map to place the centre.',polygon:'Click each corner in order, then Finish shape.',target:'Click the destination.'}[m]||'';
+  show();
+}
+function add(a){data.areas.push(a);setMode(null);sel=data.areas.length-1;save();show()}
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>setMode(mode===b.dataset.mode?null:b.dataset.mode));
+map.on('click',e=>{
+  const p=e.latlng.wrap(),lat=r6(p.lat),lng=r6(p.lng);
+  if(mode==='circle') add({name:'New area',level:3,lat,lng,radius:500});
+  else if(mode==='polygon'){draft.push([lat,lng]);draw()}
+  else if(mode==='target'){const name=prompt('Name of the destination?',data.target?.name||'');if(name){data.target={name,lat,lng};save()}setMode(null)}
+});
+$('finish').onclick=()=>{if(draft.length<3){$('hint').textContent='A shape needs at least 3 corners.';return}add({name:'New area',level:1,polygon:draft})};
+document.querySelectorAll('[data-k]').forEach(el=>el.oninput=()=>{
+  const a=data.areas[sel],k=el.dataset.k,v=el.type==='number'?el.valueAsNumber:el.value;
+  if(k==='radius'&&!(v>0))return;
+  if(k!=='name'&&(v===''||Number.isNaN(v)))delete a[k];else a[k]=v;
+  save();draw();
+});
+$('title').value=data.title||'';
+$('title').oninput=()=>{data.title=$('title').value;save()};
+$('del').onclick=()=>{if(confirm('Delete this area?')){data.areas.splice(sel,1);sel=null;save();show()}};
+$('notarget').onclick=()=>{delete data.target;save();draw()};
+function replace(d){data=d;sel=null;$('title').value=d.title||'';save();setMode(null);fit()}
+function fit(){const pts=data.areas.flatMap(a=>a.polygon||[[a.lat,a.lng]]);if(pts.length)map.fitBounds(pts,{maxZoom:13,padding:[30,30]})}
+$('clear').onclick=()=>{if(confirm('Discard the current areas? Export first if you want to keep them.'))replace(blank())};
+$('open').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  try{
+    const d=JSON.parse(await f.text()),num=Number.isFinite;
+    if(!d.areas.every(a=>a.polygon?a.polygon.every(p=>num(p[0])&&num(p[1])):num(a.lat)&&num(a.lng)&&num(a.radius)))throw 0;
+    replace(d);
+  }catch(err){$('hint').textContent='That isn’t a valid places file.'}
+  e.target.value='';
+};
+$('export').onclick=()=>{
+  if(!data.areas.length||data.areas.some(a=>!a.name)){$('hint').textContent='Add at least one area, and name every area.';return}
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+  a.download=(data.title||'places').replace(/[^a-z0-9]+/gi,'-').toLowerCase()+'.json';
+  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+show();fit();
+</script>
+</body>
+</html>
