@@ -32,10 +32,9 @@ label.f input,label.f textarea,#title{width:100%;box-sizing:border-box}
 <div id="form" hidden>
 <label class="f">Name<input data-k="name"></label>
 <label class="f">Text to show<textarea data-k="text" rows="3"></textarea></label>
+<label class="f">Colour (name or #hex, optional)<input data-k="colour" list="cols"></label><datalist id="cols"><option value="red"><option value="blue"><option value="green"><option value="orange"><option value="yellow"><option value="purple"><option value="grey"><option value="warning"><option value="info"><option value="success"></datalist>
 <label class="f">Level (1 is broadest)<input data-k="level" type="number"></label>
 <label class="f" id="rad">Radius in metres<input data-k="radius" type="number" min="20"></label>
-<label class="f">ID (for treasure hunts)<input data-k="id"></label>
-<label class="f">Requires ID<input data-k="requires"></label>
 <button id="del">Delete area</button>
 </div>
 <div id="list"></div>
@@ -60,7 +59,7 @@ function handle(pos,move){
 function draw(){
   layer.clearLayers();
   data.areas.forEach((a,i)=>{
-    const style={color:i===sel?'#d0021b':'#0b5d3b',bubblingMouseEvents:!!mode};
+    const style={color:i===sel?'#d0021b':(a.colour&&CSS.supports('color',a.colour)?a.colour:'#0b5d3b'),bubblingMouseEvents:!!mode};
     const s=a.polygon?L.polygon(a.polygon,style):L.circle([a.lat,a.lng],{...style,radius:a.radius});
     s.on('click',()=>{if(!mode){sel=i;show()}}).bindTooltip(span(a.name)).addTo(layer);
     if(i===sel){

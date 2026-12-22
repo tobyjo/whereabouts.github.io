@@ -9,87 +9,148 @@
 :root{--bg:#eef2ee;--ink:#10251d;--sign:#0b5d3b;--on:#fff;--road:#ffd23f;--line:#b9c7bd;color-scheme:light}
 @media(prefers-color-scheme:dark){:root{--bg:#0d1a15;--ink:#e6efe9;--sign:#0f4a31;--line:#345044;color-scheme:dark}}
 body{margin:0 auto;max-width:36rem;padding:calc(1rem + env(safe-area-inset-top)) 1rem calc(1rem + env(safe-area-inset-bottom));background:var(--bg);color:var(--ink);font:1.05rem/1.4 "Gill Sans","Trebuchet MS",system-ui,sans-serif}
-h1{font-size:1.2rem;margin:0 0 .75rem}
+header{display:flex;justify-content:space-between;align-items:center;gap:.5rem}
+h1,h2{font-size:1.2rem;margin:0 0 .75rem}
 .sign{background:var(--sign);color:var(--on);border:3px solid var(--on);outline:3px solid var(--sign);border-radius:10px;padding:.7rem 1rem;margin:0 0 .8rem}
 .sign b{display:block;font-size:1.5rem;line-height:1.15}
 .sign:last-child b{font-size:2.3rem}
 .sign p{margin:.3rem 0 0;white-space:pre-line}
 progress{width:100%;height:1.2rem;accent-color:var(--road)}
-button,.file{font:inherit;background:transparent;color:inherit;border:2px solid var(--line);border-radius:8px;padding:.6rem .9rem;margin:0 .4rem .5rem 0;display:inline-block;cursor:pointer}
+button,.file,select{font:inherit;background:transparent;color:inherit;border:2px solid var(--line);border-radius:8px;padding:.6rem .9rem;margin:0 .4rem .5rem 0;display:inline-block;cursor:pointer}
 input[type=number]{font:inherit;width:8rem;padding:.4rem}
+#nearest{font-size:1.25rem;margin:.2rem 0 .8rem}
+#coords{font-family:ui-monospace,monospace;font-size:.95rem;margin:.6rem 0}
 small{display:block;margin:.6rem 0}
-[hidden]{display:none}
+.row{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.6rem 0;border-bottom:1px solid var(--line)}
+.lib{display:flex;gap:.3rem;align-items:center}
+.lib .name{flex:1;text-align:left}
+.lib button{margin:0 0 .4rem}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
-<h1 id="title">Whereabouts</h1>
+<div id="main">
+<header><h1 id="title">Whereabouts</h1><button id="openSet">Settings</button></header>
 <div id="places" aria-live="polite"></div>
+<div id="nearest" hidden></div>
 <div id="trip" hidden><div id="togo"></div><progress id="bar" max="1" value="0"></progress></div>
+<div id="coords" hidden></div>
 <p>
-<label class="file">Load places file<input id="file" type="file" accept=".json,application/json" hidden></label>
 <button id="go">Start tracking</button>
+<label class="file">Load places file<input id="file" type="file" accept=".json,application/json" hidden></label>
 <button id="reset">Restart journey</button>
 </p>
 <small id="status">Load a places file, then start tracking.</small>
+<details open><summary>Recent and favourite files</summary><div id="library"></div></details>
 <details>
 <summary>Test without moving</summary>
 <p><input id="lat" type="number" step="any" placeholder="Latitude" aria-label="Latitude">
 <input id="lng" type="number" step="any" placeholder="Longitude" aria-label="Longitude">
 <button id="sim">Pretend I’m here</button></p>
 </details>
-<script>
-const $=id=>document.getElementById(id), KEY='whereabouts';
-let S={data:null,inside:[],visited:[],start:null}, watch=null, lock=null;
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
-const rad=d=>d*Math.PI/180;
-function dist(a,b,c,d){const h=Math.sin(rad(c-a)/2)**2+Math.cos(rad(a))*Math.cos(rad(c))*Math.sin(rad(d-b)/2)**2;return 12742000*Math.asin(Math.sqrt(h))}
+</div>
 
-// Is the point in the area, allowing `buffer` metres outside the boundary?
-function within(z,lat,lng,buffer){
-  if(!z.polygon) return dist(lat,lng,z.lat,z.lng)<=z.radius+buffer;
+<div id="settings" hidden>
+<header><h2>Settings</h2><button id="back">Back</button></header>
+<div class="row"><label for="units">Distance units</label><select id="units"><option value="metric">Metric (km)</option><option value="imperial">Imperial (miles)</option></select></div>
+<div class="row"><label for="speak">Speak place names</label><input type="checkbox" id="speak"></div>
+<div class="row"><label for="speakText">Also read the message text</label><input type="checkbox" id="speakText"></div>
+<div class="row"><label for="rate">Speech speed</label><input type="range" id="rate" min="0.7" max="1.5" step="0.1"></div>
+<div class="row"><label for="coords_on">Show coordinates while tracking</label><input type="checkbox" id="coords_on"></div>
+<p><button id="testVoice">Test voice</button></p>
+<small>Speech needs the screen on and the page open in the foreground. Tracking starts a voice by a tap, so tap Start tracking after turning speech on.</small>
+</div>
+
+<script>
+const $=id=>document.getElementById(id), KEY='whereabouts', SKEY='whereabouts-settings', LKEY='whereabouts-library';
+const get=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
+const put=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}};
+let S=get(KEY,null)||{data:null,inside:[],start:null}, set={units:'metric',speak:false,speakText:false,rate:1,coords:true,...get(SKEY,{})}, lib=get(LKEY,[]);
+S.inside=[];
+let watch=null, lock=null, last=null;
+const save=()=>put(KEY,S);
+const rad=d=>d*Math.PI/180;
+const dist=(a,b,c,d)=>{const h=Math.sin(rad(c-a)/2)**2+Math.cos(rad(a))*Math.cos(rad(c))*Math.sin(rad(d-b)/2)**2;return 12742000*Math.asin(Math.sqrt(h))};
+const bearing=(a,b,c,d)=>{const y=Math.sin(rad(d-b))*Math.cos(rad(c)),x=Math.cos(rad(a))*Math.sin(rad(c))-Math.sin(rad(a))*Math.cos(rad(c))*Math.cos(rad(d-b));return(Math.atan2(y,x)*180/Math.PI+360)%360};
+const compass=b=>['N','NE','E','SE','S','SW','W','NW'][Math.round(b/45)%8];
+function fmt(m){
+  if(set.units==='imperial'){const mi=m/1609.344;return mi<0.25?Math.round(m*1.09361/10)*10+' yd':mi.toFixed(1)+' miles'}
+  return m<1000?Math.round(m/10)*10+' m':(m/1000).toFixed(1)+' km';
+}
+
+// Distance in metres from a point to an area's edge (0 if inside), and the bearing to it.
+function gap(z,lat,lng){
+  if(!z.polygon){const d=dist(lat,lng,z.lat,z.lng);return{d:Math.max(0,d-z.radius),b:bearing(lat,lng,z.lat,z.lng)}}
   const p=z.polygon.map(([a,b])=>[(b-lng)*111320*Math.cos(rad(lat)),(a-lat)*110540]);
-  let inside=false,near=Infinity;
+  let inside=false,near=Infinity,nx=0,ny=1;
   for(let i=0,j=p.length-1;i<p.length;j=i++){
     const [x1,y1]=p[i],[x2,y2]=p[j],dx=x2-x1,dy=y2-y1;
     if((y1>0)!==(y2>0)&&0<x1-y1*dx/dy) inside=!inside;
-    const t=Math.max(0,Math.min(1,-(x1*dx+y1*dy)/(dx*dx+dy*dy||1)));
-    near=Math.min(near,Math.hypot(x1+t*dx,y1+t*dy));
+    const t=Math.max(0,Math.min(1,-(x1*dx+y1*dy)/(dx*dx+dy*dy||1))),px=x1+t*dx,py=y1+t*dy,h=Math.hypot(px,py);
+    if(h<near){near=h;nx=px;ny=py}
   }
-  return inside||(buffer>0&&near<=buffer);
+  return inside?{d:0}:{d:near,b:(Math.atan2(nx,ny)*180/Math.PI+360)%360};
 }
 
-function update(lat,lng){
+// Colours: names (red, blue…), hex values, or the aliases below.
+const alias={warning:'#c62828',danger:'#c62828',info:'#1565c0',success:'#2e7d32',caution:'#f9a825'};
+const cv=document.createElement('canvas').getContext('2d',{willReadFrequently:true});
+function colours(v){
+  if(!v) return null;
+  v=String(alias[v.toLowerCase()]||v).trim();
+  if(!CSS.supports('color',v)) return null;
+  cv.clearRect(0,0,1,1);cv.fillStyle=v;cv.fillRect(0,0,1,1);
+  const [r,g,b]=cv.getImageData(0,0,1,1).data;
+  return{bg:v,fg:(r*.299+g*.587+b*.114)>150?'#111':'#fff'};
+}
+
+function update(lat,lng,acc,sim){
   const d=S.data; if(!d) return;
-  const before=S.inside;
+  const before=S.inside,entered=[];
   S.inside=[];
   d.areas.forEach((z,i)=>{
-    if(z.requires&&!S.visited.includes(z.requires)) return;
     const was=before.includes(i);
-    if(within(z,lat,lng,was?(d.exitBuffer??50):0)){
+    if(gap(z,lat,lng).d<=(was?(d.exitBuffer??50):0)){
       S.inside.push(i);
-      if(z.id&&!S.visited.includes(z.id)) S.visited.push(z.id);
-      if(!was&&navigator.vibrate) navigator.vibrate(200);
+      if(!was) entered.push(z);
     }
   });
-  if(d.target){
-    const m=dist(lat,lng,d.target.lat,d.target.lng);
-    if(S.start===null) S.start=m;
-    $('bar').value=Math.max(0,Math.min(1,1-m/(S.start||1)));
-    $('togo').textContent=(m/1609.344).toFixed(1)+' miles to '+d.target.name+' as the crow flies';
+  if(d.target&&S.start===null) S.start=dist(lat,lng,d.target.lat,d.target.lng);
+  last={lat,lng,acc,sim,time:new Date().toLocaleTimeString('en-GB')};
+  if(entered.length){
+    if(navigator.vibrate) navigator.vibrate(200);
+    say(entered.sort((a,b)=>(a.level||0)-(b.level||0)));
   }
-  save(); draw();
+  save();render();
 }
 
-function draw(){
-  const d=S.data; if(!d) return;
-  $('title').textContent=d.title||'Whereabouts';
-  $('trip').hidden=!d.target||S.start===null;
+function render(){
+  const d=S.data;
+  $('title').textContent=d?.title||'Whereabouts';
+  if(!d) return;
   const zs=S.inside.map(i=>d.areas[i]).sort((a,b)=>(a.level||0)-(b.level||0));
-  $('places').replaceChildren(...(zs.length?zs:[{name:'No listed place here'}]).map(z=>{
-    const el=document.createElement('div'),n=document.createElement('b'),t=document.createElement('p');
+  $('places').replaceChildren(...zs.map(z=>{
+    const el=document.createElement('div'),n=document.createElement('b'),t=document.createElement('p'),c=colours(z.colour||z.color);
     el.className='sign';n.textContent=z.name;t.textContent=z.text||'';
+    if(c){el.style.setProperty('--sign',c.bg);el.style.setProperty('--on',c.fg)}
     el.append(n,t);return el;
   }));
+  $('coords').hidden=!(last&&set.coords);
+  if(last) $('coords').textContent=last.lat.toFixed(5)+', '+last.lng.toFixed(5)+' · ±'+fmt(last.acc||0)+' · '+last.time+(last.sim?' (simulated)':'');
+  let near=null;
+  if(last&&!zs.length) d.areas.forEach(z=>{
+    const g=gap(z,last.lat,last.lng);
+    if(!near||g.d<near.d) near={...g,name:z.name};
+  });
+  $('nearest').hidden=!near;
+  if(near) $('nearest').textContent='Nearest: '+near.name+' · '+fmt(near.d)+' '+compass(near.b);
+  const showTrip=last&&d.target&&S.start!==null;
+  $('trip').hidden=!showTrip;
+  if(showTrip){
+    const m=dist(last.lat,last.lng,d.target.lat,d.target.lng);
+    $('bar').value=Math.max(0,Math.min(1,1-m/(S.start||1)));
+    $('togo').textContent=fmt(m)+' to '+d.target.name+' as the crow flies';
+  }
 }
 
 function load(d){
@@ -100,34 +161,80 @@ function load(d){
     if(!ok) throw Error('area '+(i+1)+' needs a name, plus lat, lng and radius, or a polygon');
   });
   if(d.target&&!(num(d.target.lat)&&num(d.target.lng))) throw Error('the target needs lat and lng');
-  S={data:d,inside:[],visited:[],start:null};save();draw();
+  S={data:d,inside:[],start:null};save();render();
 }
+
+// Recent and favourite files, kept in browser storage.
+function remember(name,text){
+  const old=lib.find(f=>f.name===name);
+  lib=lib.filter(f=>f!==old);
+  lib.unshift({name,text,fav:!!old?.fav,t:Date.now()});
+  let n=0;lib=lib.filter(f=>f.fav||++n<=8);
+  if(!put(LKEY,lib)) $('status').textContent='Loaded, but browser storage is full so it wasn’t kept in the recent list.';
+  drawLib();
+}
+function drawLib(){
+  const rows=[...lib].sort((a,b)=>b.fav-a.fav||b.t-a.t).map(f=>{
+    const row=document.createElement('div'),go=document.createElement('button'),star=document.createElement('button'),del=document.createElement('button');
+    row.className='lib';go.className='name';
+    go.textContent=f.name;go.onclick=()=>{try{load(JSON.parse(f.text));f.t=Date.now();put(LKEY,lib);drawLib();$('status').textContent='Loaded '+f.name+'.'}catch(e){$('status').textContent='Couldn’t load '+f.name+': '+e.message}};
+    star.textContent=f.fav?'★':'☆';star.setAttribute('aria-label',f.fav?'Remove favourite':'Make favourite');star.onclick=()=>{f.fav=!f.fav;put(LKEY,lib);drawLib()};
+    del.textContent='✕';del.setAttribute('aria-label','Remove from list');del.onclick=()=>{lib=lib.filter(x=>x!==f);put(LKEY,lib);drawLib()};
+    row.append(go,star,del);return row;
+  });
+  $('library').replaceChildren(...(rows.length?rows:[Object.assign(document.createElement('small'),{textContent:'Files you load will appear here.'})]));
+}
+
+function say(zs){
+  if(!set.speak||!('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();
+  zs.forEach(z=>speak(set.speakText&&z.text?z.name+'. '+z.text:z.name));
+}
+function speak(t,quiet){const u=new SpeechSynthesisUtterance(t);u.rate=set.rate;u.lang='en-GB';if(quiet)u.volume=0;speechSynthesis.speak(u)}
 
 $('file').onchange=async e=>{
   const f=e.target.files[0]; if(!f) return;
-  try{load(JSON.parse(await f.text()));$('status').textContent='Places loaded.'}
+  try{const text=await f.text();load(JSON.parse(text));$('status').textContent='Loaded '+f.name+'.';remember(f.name,text)}
   catch(err){$('status').textContent='Couldn’t load that file: '+err.message}
   e.target.value='';
 };
 async function wake(){try{if(watch!==null&&document.visibilityState==='visible') lock=await navigator.wakeLock.request('screen')}catch(e){}}
 document.addEventListener('visibilitychange',wake);
-function stop(){navigator.geolocation.clearWatch(watch);watch=null;lock?.release();$('go').textContent='Start tracking'}
+function stop(){
+  if(watch!==null) navigator.geolocation.clearWatch(watch);
+  watch=null;last=null;lock?.release();
+  $('go').textContent='Start tracking';$('status').textContent='Tracking stopped.';render();
+}
 $('go').onclick=()=>{
   if(watch!==null){stop();return}
   if(!S.data){$('status').textContent='Load a places file first.';return}
+  if(!navigator.geolocation){$('status').textContent='This browser can’t provide a location.';return}
+  if(set.speak&&'speechSynthesis' in window) speak(' ',true);
+  S.inside=[];
   $('status').textContent='Waiting for a GPS fix…';
   watch=navigator.geolocation.watchPosition(({coords:c})=>{
-    $('status').textContent='Accurate to about '+Math.round(c.accuracy)+' m';
-    if(c.accuracy<=500) update(c.latitude,c.longitude);
+    if(c.accuracy<=500){$('status').textContent='Tracking';update(c.latitude,c.longitude,c.accuracy)}
+    else $('status').textContent='Tracking, but the GPS fix is weak (±'+fmt(c.accuracy)+')';
   },e=>{
-    $('status').textContent=e.code===1?'Location is blocked. Allow it for this site in your browser settings.':'No GPS fix yet.';
-    if(e.code===1) stop();
+    if(e.code===1){stop();$('status').textContent='Location is blocked. Allow it for this site in your browser settings.'}
+    else $('status').textContent='No GPS fix yet.';
   },{enableHighAccuracy:true,maximumAge:0,timeout:20000});
   $('go').textContent='Stop tracking';wake();
 };
-$('sim').onclick=()=>{const a=$('lat').valueAsNumber,b=$('lng').valueAsNumber;if(Number.isFinite(a)&&Number.isFinite(b)){if(watch!==null)stop();update(a,b)}};
-$('reset').onclick=()=>{S={data:S.data,inside:[],visited:[],start:null};save();$('places').replaceChildren();$('trip').hidden=true};
-try{const s=JSON.parse(localStorage.getItem(KEY));if(s?.data){S=s;draw()}}catch(e){}
+$('sim').onclick=()=>{const a=$('lat').valueAsNumber,b=$('lng').valueAsNumber;if(Number.isFinite(a)&&Number.isFinite(b)){if(watch!==null)stop();$('status').textContent='Using a test position.';update(a,b,0,true)}};
+$('reset').onclick=()=>{S={data:S.data,inside:[],start:null};save();$('places').replaceChildren();render()};
+
+// Settings
+const checks={speak:'speak',speakText:'speakText',coords:'coords_on'};
+$('units').value=set.units;$('rate').value=set.rate;
+Object.entries(checks).forEach(([k,id])=>{$(id).checked=set[k];$(id).onchange=()=>{set[k]=$(id).checked;put(SKEY,set);render()}});
+$('units').onchange=()=>{set.units=$('units').value;put(SKEY,set);render()};
+$('rate').onchange=()=>{set.rate=Number($('rate').value);put(SKEY,set)};
+$('testVoice').onclick=()=>{if('speechSynthesis' in window){speechSynthesis.cancel();speak('Where we be? Roughly here.')}else $('testVoice').textContent='Speech not supported'};
+$('openSet').onclick=()=>{$('main').hidden=true;$('settings').hidden=false};
+$('back').onclick=()=>{$('settings').hidden=true;$('main').hidden=false};
+
+drawLib();render();
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body>
