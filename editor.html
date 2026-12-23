@@ -39,7 +39,7 @@ label.f input,label.f textarea,#title{width:100%;box-sizing:border-box}
 <button id="del">Delete area</button>
 </div>
 <div id="list"></div>
-<p><button id="export">Export JSON</button><label class="file">Open JSON<input id="open" type="file" accept=".json,application/json" hidden></label><button id="notarget">Remove target</button><button id="clear">New file</button></p>
+<p><button id="export">Export JSON</button><button id="share">Share</button><label class="file">Open JSON<input id="open" type="file" accept=".json,application/json" hidden></label><button id="notarget">Remove target</button><button id="clear">New file</button></p>
 </aside>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
@@ -129,6 +129,15 @@ $('export').onclick=()=>{
   a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
   a.download=(data.title||'places').replace(/[^a-z0-9]+/gi,'-').toLowerCase()+'.json';
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+$('share').onclick=async()=>{
+  if(!data.areas.length||data.areas.some(a=>!a.name)){$('hint').textContent='Add at least one area, and name every area.';return}
+  const name=(data.title||'places').replace(/[^a-z0-9]+/gi,'-').toLowerCase()+'.json',text=JSON.stringify(data,null,2);
+  if(navigator.canShare) for(const type of ['application/json','text/plain']){
+    const f=new File([text],name,{type});
+    if(navigator.canShare({files:[f]})){try{await navigator.share({files:[f],title:data.title||name});return}catch(err){if(err.name==='AbortError')return}}
+  }
+  $('hint').textContent='Sharing isn’t available in this browser. Use Export JSON instead.';
 };
 show();fit();
 </script>
