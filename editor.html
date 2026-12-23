@@ -29,6 +29,7 @@ label.f input,label.f textarea,#title{width:100%;box-sizing:border-box}
 <label class="f">Title<input id="title"></label>
 <button data-mode="circle">Add circle</button><button data-mode="polygon">Add shape</button><button data-mode="target">Set target</button>
 <button id="finish" hidden>Finish shape</button>
+<p id="tline"></p>
 <p id="hint" aria-live="polite"></p>
 <div id="form" hidden>
 <label class="f">Name<input data-k="name"></label>
@@ -36,7 +37,7 @@ label.f input,label.f textarea,#title{width:100%;box-sizing:border-box}
 <label class="f">Colour (name or #hex, optional)<input data-k="colour" list="cols"></label><datalist id="cols"><option value="red"><option value="blue"><option value="green"><option value="orange"><option value="yellow"><option value="purple"><option value="grey"><option value="warning"><option value="info"><option value="success"></datalist>
 <label class="f">Level (1 is broadest)<input data-k="level" type="number"></label>
 <label class="f" id="rad">Radius in metres<input data-k="radius" type="number" min="20"></label>
-<button id="del">Delete area</button>
+<button id="mk">Make this the target</button><button id="del">Delete area</button>
 </div>
 <div id="list"></div>
 <p><button id="export">Export JSON</button><button id="share">Share</button><label class="file">Open JSON<input id="open" type="file" accept=".json,application/json" hidden></label><button id="notarget">Remove target</button><button id="clear">New file</button></p>
@@ -72,6 +73,7 @@ function draw(){
   draft.forEach(p=>L.circleMarker(p,{radius:4}).addTo(layer));
   const t=data.target;
   if(t) L.circleMarker([t.lat,t.lng],{radius:9,color:'#000',fillColor:'#ffd23f',fillOpacity:1}).bindTooltip(span('Target: '+t.name)).addTo(layer);
+  $('tline').textContent=data.target?'Target: '+data.target.name:'No target set (needed for the progress bar)';
   $('list').replaceChildren(...data.areas.map((a,i)=>{
     const b=document.createElement('button');b.textContent=a.name;if(i===sel)b.className='on';
     b.onclick=()=>{setMode(null);sel=i;show();const c=a.polygon?L.latLngBounds(a.polygon):L.latLng(a.lat,a.lng).toBounds(a.radius*2);map.fitBounds(c)};
@@ -109,6 +111,10 @@ document.querySelectorAll('[data-k]').forEach(el=>el.oninput=()=>{
 });
 $('title').value=data.title||'';
 $('title').oninput=()=>{data.title=$('title').value;save()};
+$('mk').onclick=()=>{
+  const a=data.areas[sel],c=a.polygon?L.latLngBounds(a.polygon).getCenter():{lat:a.lat,lng:a.lng};
+  data.target={name:a.name,lat:r6(c.lat),lng:r6(c.lng)};save();draw();
+};
 $('del').onclick=()=>{if(confirm('Delete this area?')){data.areas.splice(sel,1);sel=null;save();show()}};
 $('notarget').onclick=()=>{delete data.target;save();draw()};
 function replace(d){data=d;sel=null;$('title').value=d.title||'';save();setMode(null);fit()}
@@ -129,6 +135,7 @@ $('export').onclick=()=>{
   a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
   a.download=(data.title||'places').replace(/[^a-z0-9]+/gi,'-').toLowerCase()+'.json';
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  $('hint').textContent=data.target?'Exported, with the target '+data.target.name+'.':'Exported. No target is set, so there will be no progress bar.';
 };
 $('share').onclick=async()=>{
   if(!data.areas.length||data.areas.some(a=>!a.name)){$('hint').textContent='Add at least one area, and name every area.';return}
