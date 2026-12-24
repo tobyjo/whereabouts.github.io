@@ -147,6 +147,16 @@ function arrowEl(b){
   el.style.transform='rotate('+rot+'deg)';return el;
 }
 
+// The destination is the area marked "destination": true (older files used a separate "target").
+function dest(d){
+  const a=d.areas.find(z=>z.destination);
+  if(a){
+    const c=a.polygon?[a.polygon.reduce((n,p)=>n+p[0],0)/a.polygon.length,a.polygon.reduce((n,p)=>n+p[1],0)/a.polygon.length]:[a.lat,a.lng];
+    return{name:a.name,lat:c[0],lng:c[1]};
+  }
+  return d.target||null;
+}
+
 // Colours: names (red, blue…), hex values, or the aliases below.
 const alias={warning:'#c62828',danger:'#c62828',info:'#1565c0',success:'#2e7d32',caution:'#f9a825'};
 const cv=document.createElement('canvas').getContext('2d',{willReadFrequently:true});
@@ -167,7 +177,7 @@ function update(lat,lng,acc,sim,heading=null){
     const was=before.includes(i);
     if(gap(z,lat,lng).d<=(was?(d.exitBuffer??50):0)){S.inside.push(i);if(!was) entered.push(z)}
   });
-  if(d.target&&S.start===null) S.start=dist(lat,lng,d.target.lat,d.target.lng);
+  const t=dest(d);if(t&&S.start===null) S.start=dist(lat,lng,t.lat,t.lng);
   last={lat,lng,acc,sim,heading,time:new Date().toLocaleTimeString('en-GB')};
   if(entered.length){
     if(set.vibrate&&navigator.vibrate) navigator.vibrate(200);
@@ -198,12 +208,12 @@ function render(){
   });
   $('nearest').hidden=!near;
   if(near) $('nearest').replaceChildren('Nearest: '+near.name+' · '+fmt(near.d)+' '+compass(near.b),arrowEl(near.b));
-  const showTrip=last&&d.target&&S.start!==null;
+  const t=dest(d),showTrip=last&&t&&S.start!==null;
   $('trip').hidden=!showTrip;
   if(showTrip){
-    const m=dist(last.lat,last.lng,d.target.lat,d.target.lng);
+    const m=dist(last.lat,last.lng,t.lat,t.lng);
     $('bar').value=Math.max(0,Math.min(1,1-m/(S.start||1)));
-    $('togo').replaceChildren(fmt(m)+' to '+d.target.name+' as the crow flies',arrowEl(bearing(last.lat,last.lng,d.target.lat,d.target.lng)));
+    $('togo').replaceChildren(fmt(m)+' to '+t.name+' as the crow flies',arrowEl(bearing(last.lat,last.lng,t.lat,t.lng)));
   }
 }
 
