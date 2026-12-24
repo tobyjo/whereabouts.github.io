@@ -25,15 +25,15 @@ button,.btn,select{font:inherit;color:inherit;background:var(--card);border:2px 
 [data-s=error] .dot{background:#d0021b}
 @keyframes pulse{50%{opacity:.35}}
 @media(prefers-reduced-motion:reduce){.dot{animation:none!important}}
-main{flex:1;overflow:auto;padding-top:.4rem;padding-bottom:1rem}
+main{flex:1;overflow:auto;font-size:calc(1.05rem*var(--ts,1));padding-top:.4rem;padding-bottom:1rem}
 .sign{background:var(--sign);color:var(--on);border:3px solid var(--on);outline:3px solid var(--sign);border-radius:12px;padding:.8rem 1rem;margin:0 .2rem .9rem}
-.sign b{display:block;font-size:clamp(1.4rem,6vw,1.8rem);line-height:1.15}
-.sign:last-child b{font-size:clamp(2rem,10vw,3rem)}
+.sign b{display:block;font-size:calc(clamp(1.4rem,6vw,1.8rem)*var(--ts,1));line-height:1.15}
+.sign:last-child b{font-size:calc(clamp(2rem,10vw,3rem)*var(--ts,1))}
 .sign p{margin:.3rem 0 0;white-space:pre-line}
-#nearest{font-size:clamp(1.2rem,5vw,1.6rem);margin:.2rem 0 1rem}
+#nearest{font-size:calc(clamp(1.2rem,5vw,1.6rem)*var(--ts,1));margin:.2rem 0 1rem}
 #togo{margin-bottom:.3rem}
 progress{width:100%;height:1.3rem;accent-color:var(--road)}
-#coords{font:.9rem ui-monospace,monospace;opacity:.8;margin-top:.8rem}
+#coords{font:calc(.9rem*var(--ts,1)) ui-monospace,monospace;opacity:.8;margin-top:.8rem}
 .hint{text-align:center;opacity:.85;margin:2rem 0}
 .hint .btn{margin-top:1rem}
 .dock{padding-top:.6rem;padding-bottom:calc(.8rem + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line)}
@@ -112,7 +112,7 @@ const get=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){ret
 const put=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}};
 let S=get(KEY,null)||{data:null,inside:[],start:null}, set={units:'metric',speak:false,speakText:false,rate:1,coords:true,wake:true,vibrate:true,size:1,arrow:'travel',...get(SKEY,{})}, lib=get(LKEY,[]);
 S.inside=[];
-let watch=null, lock=null, last=null;
+let watch=null, lock=null, last=null, hold=null; // hold: last heading while moving
 const save=()=>put(KEY,S);
 const st=(t,s='idle')=>{$('status').textContent=t;$('statusbar').dataset.s=s};
 const rad=d=>d*Math.PI/180;
@@ -178,7 +178,8 @@ function update(lat,lng,acc,sim,heading=null){
     if(gap(z,lat,lng).d<=(was?(d.exitBuffer??50):0)){S.inside.push(i);if(!was) entered.push(z)}
   });
   const t=dest(d);if(t&&S.start===null) S.start=dist(lat,lng,t.lat,t.lng);
-  last={lat,lng,acc,sim,heading,time:new Date().toLocaleTimeString('en-GB')};
+  if(heading!==null) hold=heading;
+  last={lat,lng,acc,sim,heading:hold,time:new Date().toLocaleTimeString('en-GB')};
   if(entered.length){
     if(set.vibrate&&navigator.vibrate) navigator.vibrate(200);
     say(entered.sort((a,b)=>(a.level||0)-(b.level||0)));
@@ -266,7 +267,7 @@ async function wake(){try{if(set.wake&&watch!==null&&document.visibilityState===
 document.addEventListener('visibilitychange',wake);
 function stop(){
   if(watch!==null) navigator.geolocation.clearWatch(watch);
-  watch=null;last=null;lock?.release();
+  watch=null;last=null;hold=null;lock?.release();
   $('go').textContent='Start tracking';$('go').classList.remove('on');st('Not tracking');render();
 }
 $('go').onclick=()=>{
@@ -326,7 +327,7 @@ const checks={speak:'speak',speakText:'speakText',coords:'coords_on',wake:'wake'
 $('units').value=set.units;$('rate').value=set.rate;
 Object.entries(checks).forEach(([k,id])=>{$(id).checked=set[k];$(id).onchange=()=>{set[k]=$(id).checked;put(SKEY,set);if(k==='wake'){if(set.wake)wake();else{lock?.release();lock=null}}render()}});
 $('units').onchange=()=>{set.units=$('units').value;put(SKEY,set);render()};
-const applySize=()=>document.documentElement.style.fontSize=set.size*100+'%';
+const applySize=()=>document.documentElement.style.setProperty('--ts',set.size);
 $('size').value=String(set.size);$('arrow').value=set.arrow;applySize();
 $('size').onchange=()=>{set.size=Number($('size').value);put(SKEY,set);applySize()};
 $('arrow').onchange=()=>{set.arrow=$('arrow').value;put(SKEY,set);render()};
